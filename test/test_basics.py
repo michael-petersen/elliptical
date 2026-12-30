@@ -288,8 +288,59 @@ def test_deprojected_ellipse_has_ordered_finite_axes(inclination):
 
     assert np.isfinite(result.sma)
     assert np.isfinite(result.smb)
+    assert np.isfinite(result.phi)
     assert result.sma >= result.smb > 0
     assert result.ecc == pytest.approx(1.0 - result.smb / result.sma)
+
+
+@pytest.mark.parametrize("alpha", [0.0, np.pi / 4.0, np.pi / 2.0])
+def test_face_on_deprojection_preserves_axes_at_singular_angles(alpha):
+    result = Deproject(a=4.0, b=2.0, alpha=alpha, i=0.0)
+
+    assert result.sma == pytest.approx(4.0)
+    assert result.smb == pytest.approx(2.0)
+    angle_difference = result.phi - alpha
+    assert abs(np.arctan2(np.sin(2.0 * angle_difference),
+                          np.cos(2.0 * angle_difference))) / 2.0 < 1e-12
+
+
+def test_analytic_deprojection_recovers_intrinsic_ellipse():
+    a, b = 4.0, 2.0
+    alpha = np.deg2rad(32.0)
+    inclination = np.deg2rad(41.0)
+    cos_alpha, sin_alpha = np.cos(alpha), np.sin(alpha)
+    face_on = np.array([
+        [cos_alpha**2 / a**2 + sin_alpha**2 / b**2,
+         cos_alpha * sin_alpha * (1.0 / a**2 - 1.0 / b**2)],
+        [cos_alpha * sin_alpha * (1.0 / a**2 - 1.0 / b**2),
+         sin_alpha**2 / a**2 + cos_alpha**2 / b**2],
+    ])
+    inverse_projection = np.diag([1.0, 1.0 / np.cos(inclination)])
+    projected = inverse_projection @ face_on @ inverse_projection
+
+    eigenvalues, eigenvectors = np.linalg.eigh(projected)
+    observed_a, observed_b = 1.0 / np.sqrt(eigenvalues)
+    observed_alpha = np.arctan2(eigenvectors[1, 0], eigenvectors[0, 0])
+    result = Deproject(observed_a, observed_b, observed_alpha, inclination)
+
+    assert result.sma == pytest.approx(a)
+    assert result.smb == pytest.approx(b)
+    angle_difference = result.phi - alpha
+    assert abs(np.arctan2(np.sin(2.0 * angle_difference),
+                          np.cos(2.0 * angle_difference))) / 2.0 < 1e-12
+
+
+def test_deprojected_axis_equations_match_quadratic_eigenvalues():
+    result = Deproject(4.0, 2.0, np.deg2rad(25.0), np.deg2rad(35.0))
+    A, B, C = result._Aprime(), result._Bprime(), result._Cprime()
+    D, F, G = result._Dprime(), result._Fprime(), result._Gprime()
+    formula_axes = sorted([
+        Deproject._s1(A, B, C, D, F, G),
+        Deproject._s2(A, B, C, D, F, G),
+    ], reverse=True)
+
+    assert formula_axes[0] == pytest.approx(result.sma)
+    assert formula_axes[1] == pytest.approx(result.smb)
 
 
 def test_deproject_coordinate_rotation_round_trips():
