@@ -23,7 +23,7 @@ Homepage = "https://github.com/michael-petersen/elliptical"
 Repository = "https://github.com/michael-petersen/elliptical"
 
 [project.optional-dependencies]
-test = ["pytest"]
+test = ["pytest", "coverage[toml]"]
 
 [tool.setuptools_scm]
 version_file = "src/elliptical/_version.py"
