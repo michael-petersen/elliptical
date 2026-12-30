@@ -14,6 +14,16 @@ Install from a source checkout with::
 
 The package requires NumPy, Matplotlib, and scikit-image.
 
+Versioning
+----------
+
+Package versions are derived from Git tags with ``setuptools-scm``. Tag a
+release commit as ``vX.Y.Z`` (for example, ``v0.3.0``); builds from that tag
+use the release version, while commits after it receive a development version.
+This uses the Git tag attached to a GitHub Release and does not query GitHub's
+API. Untagged source checkouts use ``0.3.0`` as a fallback until the first
+version tag is available.
+
 Example: fit ellipses to ``galaxy2.dat``
 ---------------------------------------
 
