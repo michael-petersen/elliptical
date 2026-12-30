@@ -3,7 +3,7 @@ from importlib.resources import as_file, files
 import numpy as np
 import pytest
 
-from elliptical.ellipse import inside_ellipse
+from elliptical.ellipse import Ellipse, SOEllipse, inside_ellipse
 from elliptical.deproject import Deproject, st_from_xy
 from elliptical.measure import measureEllipse
 from elliptical.trace import (
@@ -30,6 +30,21 @@ def galaxy_image():
 def ellipse_map(galaxy_image):
     x, y, density = galaxy_image
     return map_ellipses(x, y, density, -6.5, -4.0, numZ=64)
+
+
+@pytest.fixture
+def measurement_ellipse_map():
+    # In insertion order these have increasing semi-major axes. measureEllipse
+    # reverses the profiles, giving the values listed below from outer to inner.
+    sma = np.arange(4.0, 11.0)
+    eccentricity = np.array([0.30, 0.20, 0.65, 0.75, 0.55, 0.20, 0.05])
+    position_angle = np.deg2rad([20.0, 15.0, 5.0, 0.0, 0.0, 0.0, 0.0])
+    return {
+        index: {"a": radius, "e": ecc, "p": pa}
+        for index, (radius, ecc, pa) in enumerate(
+            zip(sma, eccentricity, position_angle)
+        )
+    }
 
 
 def test_galaxy_image_is_loaded_from_package_data(galaxy_image):
@@ -111,6 +126,53 @@ def test_measure_ellipse_selects_a_fitted_ellipse(ellipse_map):
     assert any(measurement.bestellipse is ellipse for ellipse in ellipse_map.values())
 
 
+def test_measure_ellipse_methods_and_diagnostics(measurement_ellipse_map, capsys):
+    measurement = measureEllipse(measurement_ellipse_map)
+
+    assert measurement.ellipdrop == pytest.approx(6.0)
+    assert measurement.maxellip == pytest.approx(7.0)
+    assert measurement.localellipmin == pytest.approx(6.0)
+    assert measurement.ellipdroplimit == pytest.approx(6.0)
+    assert measurement.maxellipdrop == pytest.approx(6.0)
+    assert measurement.ellipchange == pytest.approx(6.0)
+    assert measurement.pachange == pytest.approx(6.0)
+    assert measurement.params == {
+        "ellipdrop": 0.4,
+        "ell_threshold": 0.4,
+        "el_change": 0.1,
+        "pa_change": 10.0,
+    }
+
+    measurement.print_diagnostics()
+    output = capsys.readouterr().out
+    assert "maximum ellipticity" in output
+    assert "position angle change" in output
+    assert "ellipticity drop below threshold" in output
+    assert "maximum ellipticity drop" in output
+    assert "specified ellipticity change" in output
+    assert "local ellipse minimum" in output
+    assert output.count("6.0000") == 5
+    assert "7.0000 | maximum ellipticity" in output
+
+
+@pytest.mark.parametrize(
+    "method, expected_radius",
+    [
+        ("pachange", 6.0),
+        ("localellipmin", 6.0),
+        ("ellipchange", 6.0),
+        ("maxellip", 7.0),
+        ("unknown", 7.0),
+    ],
+)
+def test_measure_ellipse_method_selects_expected_fit(
+    measurement_ellipse_map, method, expected_radius
+):
+    measurement = measureEllipse(measurement_ellipse_map, method=method)
+
+    assert measurement.bestellipse["a"] == pytest.approx(expected_radius)
+
+
 def test_optimal_map_returns_the_best_fitted_ellipse(galaxy_image):
     x, y, density = galaxy_image
     best = map_ellipses(
@@ -140,6 +202,66 @@ def test_inside_ellipse_returns_a_binary_mask(galaxy_image, ellipse_map):
     assert mask.shape == x.shape
     assert set(np.unique(mask)) == {0.0, 1.0}
     assert 0 < np.count_nonzero(mask) < mask.size
+
+
+@pytest.mark.parametrize("phi", [0.0, np.pi / 4.0])
+def test_inside_ellipse_classifies_center_boundary_inside_and_outside(phi):
+    xcentre, ycentre = 3.0, -2.0
+    # Coordinates in the ellipse's frame: (u, v), with semi-axes 2 and 1.
+    # Keep rotated samples just outside the boundary to avoid roundoff making
+    # an exact boundary point appear infinitesimally inside.
+    major = 2.0 if phi == 0.0 else 2.01
+    minor = 1.0 if phi == 0.0 else 1.01
+    u = np.array([0.0, major, 0.0, 1.0, 0.0, 2.0])
+    v = np.array([0.0, 0.0, minor, 0.0, 0.5, 1.0])
+    x = xcentre + u * np.cos(phi) - v * np.sin(phi)
+    y = ycentre + u * np.sin(phi) + v * np.cos(phi)
+    original_x, original_y = x.copy(), y.copy()
+
+    mask = inside_ellipse(2.0, 1.0, phi, xcentre, ycentre, x, y)
+
+    # For phi=0 the second and third points are exactly on the boundary.
+    assert np.array_equal(mask, np.array([1.0, 0.0, 0.0, 1.0, 1.0, 0.0]))
+    assert np.array_equal(x, original_x)
+    assert np.array_equal(y, original_y)
+
+
+def test_ellipse_class_inside_mask_supports_rotated_superellipses():
+    phi = np.pi / 4.0
+    u = np.array([0.0, 2.0, 0.0, 1.5, 1.5])
+    v = np.array([0.0, 0.0, 1.0, 0.9, 1.0])
+    x = u * np.cos(phi) - v * np.sin(phi)
+    y = u * np.sin(phi) + v * np.cos(phi)
+
+    mask = Ellipse.inside_ellipse(x, y, 2.0, 1.0, 4.0, rot=phi)
+
+    assert np.array_equal(mask, np.array([1.0, 0.0, 0.0, 1.0, 0.0]))
+
+
+def test_soellipse_inside_mask_uses_fitted_axes_and_center():
+    a, b, phi = 3.0, 1.0, np.pi / 6.0
+    xcentre, ycentre = 3.0, -2.0
+    cos_phi, sin_phi = np.cos(phi), np.sin(phi)
+    qx = cos_phi**2 / a**2 + sin_phi**2 / b**2
+    qxy = cos_phi * sin_phi * (1.0 / a**2 - 1.0 / b**2)
+    qy = sin_phi**2 / a**2 + cos_phi**2 / b**2
+    dx = -2.0 * (qx * xcentre + qxy * ycentre)
+    dy = -2.0 * (qxy * xcentre + qy * ycentre)
+    constant = qx * xcentre**2 + 2.0 * qxy * xcentre * ycentre
+    constant += qy * ycentre**2 - 1.0
+    conic = np.array([qx, 2.0 * qxy, qy, dx, dy, constant])
+
+    u = np.array([0.0, a * 1.01, 0.0, 1.5, 0.0])
+    v = np.array([0.0, 0.0, b * 1.01, 0.0, 0.5])
+    x = xcentre + u * cos_phi - v * sin_phi
+    y = ycentre + u * sin_phi + v * cos_phi
+    original_x, original_y = x.copy(), y.copy()
+
+    mask = SOEllipse.inside_ellipse(conic, x, y)
+
+    assert np.array_equal(mask, np.array([1.0, 0.0, 0.0, 1.0, 1.0]))
+    assert np.array_equal(x, original_x)
+    assert np.array_equal(y, original_y)
 
 
 def test_contour_helpers_recover_a_bundled_galaxy_isophote(galaxy_image):
