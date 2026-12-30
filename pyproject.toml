@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=64", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,7 @@ name = "elliptical"
 dynamic = ["version"]
 description = "Put ellipses on images."
 readme = { file = "README.rst", content-type = "text/x-rst" }
-requires-python = ">=3.7"
+requires-python = ">=3.9"
 license = { file = "licenses/LICENSE.rst" }
 authors = [
     { name = "Michael Petersen", email = "petersen.michael.s@gmail.com" },
@@ -25,8 +25,9 @@ Repository = "https://github.com/michael-petersen/elliptical"
 [project.optional-dependencies]
 test = ["pytest"]
 
-[tool.setuptools.dynamic]
-version = { attr = "elliptical.__version__" }
+[tool.setuptools_scm]
+version_file = "src/elliptical/_version.py"
+fallback_version = "0.3.0"
 
 [tool.setuptools.packages.find]
 where = ["src"]

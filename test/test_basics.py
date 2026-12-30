@@ -4,8 +4,15 @@ import numpy as np
 import pytest
 
 from elliptical.ellipse import inside_ellipse
+from elliptical.deproject import Deproject, st_from_xy
 from elliptical.measure import measureEllipse
-from elliptical.trace import map_ellipses, map_ellipses_image
+from elliptical.trace import (
+    follow_contour,
+    make_ellipse_conic,
+    make_ellipse_parametric,
+    map_ellipses,
+    map_ellipses_image,
+)
 
 
 @pytest.fixture(scope="module")
@@ -133,3 +140,40 @@ def test_inside_ellipse_returns_a_binary_mask(galaxy_image, ellipse_map):
     assert mask.shape == x.shape
     assert set(np.unique(mask)) == {0.0, 1.0}
     assert 0 < np.count_nonzero(mask) < mask.size
+
+
+def test_contour_helpers_recover_a_bundled_galaxy_isophote(galaxy_image):
+    """Trace a real package-data isophote and fit its sampled contour."""
+    x, y, log_density = galaxy_image
+    density = 10.0 ** log_density
+    level = float(np.percentile(density, 85.0))
+
+    y_contour, x_contour = follow_contour(x, y, density, level)
+    assert len(x_contour) > 20
+    assert x_contour.shape == y_contour.shape
+
+    conic = make_ellipse_conic(x_contour, y_contour)
+    parametric = make_ellipse_parametric(x_contour, y_contour)
+    assert conic[0] >= conic[1] > 0
+    assert parametric[0] >= parametric[1] > 0
+    assert np.all(np.isfinite(conic))
+    assert np.all(np.isfinite(parametric))
+
+
+@pytest.mark.parametrize("inclination", [0.0, np.deg2rad(35.0)])
+def test_deprojected_ellipse_has_ordered_finite_axes(inclination):
+    result = Deproject(a=4.0, b=2.0, alpha=np.deg2rad(25.0), i=inclination)
+
+    assert np.isfinite(result.sma)
+    assert np.isfinite(result.smb)
+    assert result.sma >= result.smb > 0
+    assert result.ecc == pytest.approx(1.0 - result.smb / result.sma)
+
+
+def test_deproject_coordinate_rotation_round_trips():
+    alpha = np.deg2rad(31.0)
+    x, y = np.array([1.0, -2.0]), np.array([3.0, 0.5])
+    s, t = st_from_xy(None, None, x, y, alpha)
+
+    assert np.allclose(s * np.cos(alpha) - t * np.sin(alpha), x)
+    assert np.allclose(s * np.sin(alpha) + t * np.cos(alpha), y)

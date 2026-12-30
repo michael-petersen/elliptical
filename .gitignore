@@ -40,6 +40,7 @@ coverage.xml
 # Other generated files
 */version.py
 */cython_version.py
+src/elliptical/_version.py
 htmlcov
 .coverage
 MANIFEST

@@ -2,6 +2,7 @@ include pyproject.toml
 
 # include text stuff
 include README.rst
+include galaxy2_ellipses.svg
 include CHANGES.rst
 
 # include stuff from [hypothetical] folders
