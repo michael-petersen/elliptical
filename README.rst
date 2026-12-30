@@ -19,7 +19,16 @@ coordinates and contour levels::
 
     ellipses = map_ellipses_image(image)
 
-For examples of the core API, take a look at ``test/test_basics.py``.
+Azimuthal Fourier mapping and the Guo et al. (2019) bar length estimate are
+also available for linear surface-brightness images::
+
+    from elliptical.fourier import map_fourier_image, measureFourier
+
+    fourier_map = map_fourier_image(linear_image)
+    bar_length = measureFourier(fourier_map).bar_length
+
+For examples of the core API, take a look at ``test/test_basics.py`` and
+``test/test_fourier.py``.
 
 License
 --------
