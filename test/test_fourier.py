@@ -172,6 +172,62 @@ def test_map_fourier_image_infers_centered_pixel_coordinates():
     assert 15.0 < measurement.bar_length < 40.0
 
 
+def test_map_fourier_image_matches_explicit_centered_coordinates():
+    _, _, log_density = _load_galaxy("galaxy2.dat")
+    density = 10.0 ** log_density
+    y, x = np.indices(density.shape, dtype=float)
+    x -= (density.shape[1] - 1.0) / 2.0
+    y -= (density.shape[0] - 1.0) / 2.0
+    options = dict(numR=32, numPhi=90, inclination=np.deg2rad(28.0),
+                   disc_pa=np.deg2rad(17.0))
+
+    from_image = map_fourier_image(density, **options)
+    from_coordinates = map_fourier(x, y, density, **options)
+
+    assert np.allclose(from_image["r"], from_coordinates["r"])
+    assert np.allclose(from_image["I_grid"], from_coordinates["I_grid"], equal_nan=True)
+    for mode in from_image["A"]:
+        assert np.allclose(from_image["A"][mode], from_coordinates["A"][mode], equal_nan=True)
+
+
+@pytest.mark.parametrize(
+    "options, match",
+    [
+        ({"numR": 1}, "numR must be at least 2"),
+        ({"max_m": -1}, "max_m must be non-negative"),
+        ({"max_m": 5, "numPhi": 10}, "numPhi must be at least"),
+        ({"rmin": -0.1}, "rmin must be non-negative"),
+        ({"rmin": np.nan}, "rmin and rmax must be finite"),
+        ({"disc_pa": np.inf}, "disc_pa must be finite"),
+    ],
+)
+def test_map_fourier_rejects_invalid_sampling_and_bounds(options, match):
+    X, Y = np.indices((32, 32), dtype=float)
+    X -= 15.5
+    Y -= 15.5
+    Z = np.ones((32, 32))
+
+    with pytest.raises(ValueError, match=match):
+        map_fourier(X, Y, Z, **options)
+
+
+def test_map_fourier_rejects_radial_bins_with_too_few_azimuths():
+    X, Y = np.indices((8, 8), dtype=float)
+    X -= 3.5
+    Y -= 3.5
+
+    with pytest.raises(ValueError, match="No annulus has enough populated"):
+        map_fourier(X, Y, np.ones((8, 8)), rmax=5.0, numR=40, numPhi=60)
+
+
+def test_measure_fourier_rejects_radial_bounds_without_valid_bins():
+    _, _, log_density = _load_galaxy("galaxy2.dat")
+    fmap = map_fourier_image(10.0 ** log_density, numR=32, numPhi=90)
+
+    with pytest.raises(ValueError, match="no valid positive contrast values"):
+        measureFourier(fmap, rmin=float(fmap["r"][-1] + 1.0))
+
+
 @pytest.mark.parametrize("shape", [(8,), (1, 8), (8, 1)])
 def test_map_fourier_image_requires_a_two_dimensional_image(shape):
     with pytest.raises(ValueError, match="Z must"):
