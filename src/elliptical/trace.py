@@ -52,23 +52,17 @@ def follow_contour(X,Y,Z,level,verbose=0):
     # trace the contour
     res = find_contours(Z,level)
 
-    # extract the contour values
-    xcon = []
-    ycon = []
-    try:
-        for i in range(0,len(res[0])):
-            xcon.append(dx*res[0][i][0] + xmin)
-            ycon.append(dy*res[0][i][1] + ymin)
-    except:
+    if not res:
         if verbose > 1:
             print('elliptical.trace.follow_contour: No contour found at {}'.format(level))
+        return np.array([]), np.array([])
 
-    # convert the lists to arrays
-    XCON = np.array(xcon)
-    YCON = np.array(ycon)
+    # Extract the first contour returned by scikit-image.
+    contour = res[0]
+    xcon = dx * contour[:, 0] + xmin
+    ycon = dy * contour[:, 1] + ymin
 
-    # return the two arrays
-    return YCON,XCON
+    return ycon, xcon
 
 
 
@@ -272,8 +266,13 @@ def map_ellipses(X,Y,Z,minZ=None,maxZ=None,numZ=16,CENTERTOL=1.,PHITOL=7.,ETOL=0
                 # advance the ellipse counter
                 cnum += 1
 
-        # if the ellipse drawing fails, move on
-        except:
+        # Keep skipping failed contour fits; report the level and reason only
+        # when detailed diagnostics were requested.
+        except Exception as error:
+            if verbose > 1:
+                print("elliptical.trace.map_ellipses: skipped level {}: {}".format(
+                    cval, error
+                ))
             pass
 
     if optimal:

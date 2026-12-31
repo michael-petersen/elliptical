@@ -31,9 +31,9 @@ Example: fit ellipses to ``galaxy2.dat``
 ---------------------------------------
 
 The image below shows the fitted isophotal ellipses for the bundled
-``galaxy2.dat`` example. The white curve marks the ellipse selected by the
+``galaxy2.dat`` example -- if you don't like the selected ellipse, that's okay! This is an example of the pitfalls of accepting default bar length measurements. The white curve marks the ellipse selected by the
 position-angle-change measurement. The data file contains a shape header,
-followed by columns for x, y, and log density.
+followed by columns for x, y, and *log* density.
 
 .. image:: galaxy2_ellipses.svg
    :alt: Log-density image from galaxy2.dat with fitted isophotal ellipses

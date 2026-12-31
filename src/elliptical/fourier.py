@@ -288,11 +288,15 @@ def _find_outer_crossing(r, values, peak_idx, threshold):
     for idx in range(peak_idx, len(r) - 1):
         v0 = values[idx]
         v1 = values[idx + 1]
-        if v0 >= threshold and v1 <= threshold:
-            if v0 == v1:
+        if v0 == v1:
+            if v0 == threshold:
                 return float(r[idx])
+        if v0 >= threshold and v1 < threshold:
             frac = (v0 - threshold) / (v0 - v1)
             return float(r[idx] + frac * (r[idx + 1] - r[idx]))
+
+    if values[-1] == threshold:
+        return float(r[-1])
 
     return np.nan
 
