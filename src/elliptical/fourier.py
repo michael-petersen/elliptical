@@ -291,7 +291,6 @@ def _find_outer_crossing(r, values, peak_idx, threshold):
         if v0 == v1:
             if v0 == threshold:
                 return float(r[idx])
-            continue
         if v0 >= threshold and v1 < threshold:
             frac = (v0 - threshold) / (v0 - v1)
             return float(r[idx] + frac * (r[idx + 1] - r[idx]))
