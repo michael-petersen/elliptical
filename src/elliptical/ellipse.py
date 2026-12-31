@@ -14,6 +14,12 @@ Ellipse :
 import numpy as np
 
 
+def _inside_ellipse_mask(x, y, a, b, power=2):
+    """Return a float mask from coordinates in the ellipse's local frame."""
+    radius = (np.abs(x) / a) ** power + (np.abs(y) / b) ** power
+    return (radius < 1.0).astype(float)
+
+
 class SOEllipse(object):
     '''Conic Ellipse fitter
 
@@ -89,31 +95,17 @@ class SOEllipse(object):
         determine whether a set of points is inside of an ellipse
 
         '''
-        # transform all points to ellipse coordinate centre
-        cellipse = ellipse_center(a)
-        xpts -= cellipse[0]
-        ypts -= cellipse[1]
+        center = SOEllipse.ellipse_center(a)
+        phi = SOEllipse.ellipse_angle_of_rotation(a)
+        axes = SOEllipse.ellipse_axis_length(a)
+        if axes[1] > axes[0]:
+            phi += np.pi / 2.0
 
-        # rotate points to align with ellipse
-        rpts = np.sqrt(xpts**2 + ypts**2)
-        thpts = np.arctan2(ypts,xpts)
-
-        phi = ellipse_angle_of_rotation( a )
-
-        # de-rotate points according to phi
-        # assumes phi is a counterclockwise rotation, so undo with clockwise
-        xell = xpts*np.cos(phi) + ypts*np.sin(phi)
-        yell =-xpts*np.sin(phi) + ypts*np.cos(phi)
-
-        sma,ecc = ellipse_axis_length( a )
-        smb = sma * (1-ecc)
-
-        ellipse_radius = (xell/sma)**2 + (yell/smb)**2
-
-        yes_ellipse = np.where(ellipse_radius < 1.)[0]
-        ellipse_array = np.zeros(len(xpts))
-        ellipse_array[yes_ellipse] = 1
-        return ellipse_array
+        dx = np.asarray(xpts) - center[0]
+        dy = np.asarray(ypts) - center[1]
+        xell = dx * np.cos(phi) + dy * np.sin(phi)
+        yell = -dx * np.sin(phi) + dy * np.cos(phi)
+        return _inside_ellipse_mask(xell, yell, np.max(axes), np.min(axes))
 
 
 class Ellipse():
@@ -143,9 +135,7 @@ class Ellipse():
 
 
         '''
-        xcomp = (( abs(np.cos(th))**2.0) / a**2.0 )
-        ycomp = (( abs(np.sin(th))**2.0) / b**2.0 )
-        gell =  ( (xcomp + ycomp) )**(-1./2.0)
+        gell =  Ellipse.free_ellipse(th,a,b,2.0)
         return gell
 
 
@@ -155,19 +145,10 @@ class Ellipse():
 
         determine whether a set of points is inside of an ellipse
 
-        only tests in first quadrant for power safety
-
-
-
         '''
-        rX,rY = X*np.cos(rot)-Y*np.sin(rot),-X*np.sin(rot)-Y*np.cos(rot)
-
-        ellipse_radius = ((abs(rX)/A)**C + (abs(rY)/B)**C)
-
-        yes_ellipse = np.where(ellipse_radius < 1.0)[0]
-        ellipse_array = np.zeros(len(X))
-        ellipse_array[yes_ellipse] = 1
-        return ellipse_array
+        xell = X * np.cos(rot) + Y * np.sin(rot)
+        yell = -X * np.sin(rot) + Y * np.cos(rot)
+        return _inside_ellipse_mask(xell, yell, A, B, power=C)
 
 
 
@@ -178,22 +159,12 @@ def inside_ellipse( sma,smb,phi,xcentre,ycentre, xpts, ypts ):
     determine whether a set of points is inside of an ellipse
 
     '''
-    # transform all points to ellipse coordinate centre
-    #cellipse = ellipse_center(a)
-    xpts -= xcentre
-    ypts -= ycentre
+    # Shift and rotate points into the ellipse's coordinate frame.
+    dx = np.asarray(xpts) - xcentre
+    dy = np.asarray(ypts) - ycentre
 
     # de-rotate points according to phi
     # assumes phi is a counterclockwise rotation, so undo with clockwise
-    xell = xpts*np.cos(phi) + ypts*np.sin(phi)
-    yell =-xpts*np.sin(phi) + ypts*np.cos(phi)
-
-    ellipse_radius = (xell/sma)**2 + (yell/smb)**2
-
-    yes_ellipse = np.where(ellipse_radius < 1.)
-
-    ellipse_array = np.zeros_like(xpts)
-
-    ellipse_array[yes_ellipse] = 1
-
-    return ellipse_array
+    xell = dx * np.cos(phi) + dy * np.sin(phi)
+    yell = -dx * np.sin(phi) + dy * np.cos(phi)
+    return _inside_ellipse_mask(xell, yell, sma, smb)

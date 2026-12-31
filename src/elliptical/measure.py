@@ -23,6 +23,8 @@ class measureEllipse(object):
 
         # recast the parameters as lists
         nlevels = len(M.keys())
+        if nlevels < 3:
+            raise ValueError("M must contain at least three ellipses")
 
         # record the parameters used in measurements
         self.params = dict()
@@ -38,6 +40,9 @@ class measureEllipse(object):
             ecc[ik] = M[k]['e']
             phi[ik] = M[k]['p']
             indx[ik]= k
+
+        if not np.any(np.isfinite(ecc)):
+            raise ValueError("M must contain at least one finite ellipticity")
 
         # check that the sorting is correct: a problem if not?
         asort = sma.argsort()
@@ -187,6 +192,9 @@ class measureEllipse(object):
 
         while (ellip_diff < change):
             ellip_index += 1
+            if ellip_index == len(self.ecc):
+                print('Ellipticity change method failed.')
+                return self.sma[-1]
             ellip_diff = np.abs(self.ecc[ellip_index] - max_ellip_value)
 
         return self.sma[ellip_index-1]

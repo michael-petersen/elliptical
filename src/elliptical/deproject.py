@@ -12,10 +12,32 @@ https://ui.adsabs.harvard.edu/abs/2014ApJ...791...11Z/abstract
 
 import numpy as np
 
+
 def st_from_xy(s,t,x,y,alpha):
     return x*np.cos(alpha) + y*np.sin(alpha),y*np.cos(alpha)-x*np.sin(alpha)
 
 class Deproject(object):
+    """Analytically deproject an observed ellipse to a face-on disc.
+
+    Parameters
+    ----------
+    a, b : float
+        Observed semi-major and semi-minor axes, with ``a >= b > 0``.
+    alpha : float
+        Observed ellipse major-axis angle from the disc line of nodes, in
+        radians.
+    i : float
+        Disc inclination in radians, with ``|i| < pi / 2``.
+
+    Attributes
+    ----------
+    sma, smb : float
+        Deprojected semi-major and semi-minor axes.
+    ecc : float
+        Deprojected ellipticity, ``1 - smb / sma``.
+    phi : float
+        Deprojected major-axis angle counter-clockwise from ``+x``, modulo pi.
+    """
 
     def __init__(self,a,b,alpha,i):
         """
@@ -32,26 +54,34 @@ class Deproject(object):
 
         """
 
-        self.a     = a
-        self.b     = b
-        self.alpha = alpha
-        self.i     = i
+        if not np.isfinite(a) or not np.isfinite(b) or a <= 0.0 or b <= 0.0:
+            raise ValueError("a and b must be finite and positive")
+        if a < b:
+            raise ValueError("a must be greater than or equal to b")
+        if not np.isfinite(alpha):
+            raise ValueError("alpha must be finite")
+        if not np.isfinite(i) or abs(i) >= np.pi / 2.0:
+            raise ValueError("i must be finite with |i| < pi / 2")
+
+        self.a     = float(a)
+        self.b     = float(b)
+        self.alpha = float(alpha)
+        self.i     = float(i)
 
         A = self._Aprime()
         B = self._Bprime()
         C = self._Cprime()
-        D = self._Dprime()
-        F = self._Fprime()
-        G = self._Gprime()
-
-        s1 = Deproject._s1(A,B,C,D,F,G)
-        s2 = Deproject._s2(A,B,C,D,F,G)
-
-        self.sma = np.nanmax([s1,s2])
-        self.smb = np.nanmin([s1,s2])
+        # The quadratic form is Q = [[A, B], [B, C]]. Its eigenvalues
+        # are the inverse squared semi-axis lengths. This is equivalent to
+        # equations A10 and A11, without their removable singularities when
+        # A == C or B == 0.
+        eigenvalues = np.linalg.eigvalsh(np.array([[A, B], [B, C]]))
+        if np.any(eigenvalues <= 0.0):
+            raise ValueError("deprojected ellipse must have positive axes")
+        self.sma = float(1.0 / np.sqrt(eigenvalues[0]))
+        self.smb = float(1.0 / np.sqrt(eigenvalues[1]))
         self.ecc = 1. - (self.smb/self.sma)
-
-        # the ellipse comes out by defininition with phi=0, xcentre=ycentre=0
+        self.phi = self._deprojected_position_angle(A, B, C)
 
     def _A(self):
         """equation A4"""
@@ -132,5 +162,7 @@ class Deproject(object):
 
     @staticmethod
     def _deprojected_position_angle(Aprime,Bprime,Cprime):
-        """equation A12"""
-        return -0.5 * (np.arctan((Cprime-Aprime)/(2*Bprime))**(-1))
+        """Return the major-axis angle from +x for the quadratic form."""
+        # Major-axis direction, measured counter-clockwise from +x. atan2
+        # also handles the B'=0 and A'=C' cases without division by zero.
+        return 0.5 * np.arctan2(-2.0 * Bprime, Cprime - Aprime)
