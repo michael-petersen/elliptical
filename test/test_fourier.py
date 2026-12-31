@@ -160,6 +160,17 @@ def test_find_outer_crossing_interpolates_downward_crossing():
     assert result == pytest.approx(1.5)
 
 
+def test_find_outer_crossing_returns_start_of_flat_threshold_segment():
+    result = _find_outer_crossing(
+        np.array([1.0, 2.0, 3.0, 4.0]),
+        np.array([4.0, 3.0, 3.0, 1.0]),
+        peak_idx=0,
+        threshold=3.0,
+    )
+
+    assert result == pytest.approx(2.0)
+
+
 def test_zero_intensity_contrast_division_is_suppressed():
     with np.errstate(divide="raise", invalid="raise"):
         fmap = map_fourier_image(np.zeros((64, 64)), numR=8, numPhi=30)
