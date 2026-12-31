@@ -3,6 +3,7 @@ from importlib.resources import as_file, files
 import numpy as np
 import pytest
 
+import elliptical.trace as trace_module
 from elliptical.ellipse import Ellipse, SOEllipse, inside_ellipse
 from elliptical.deproject import Deproject, st_from_xy
 from elliptical.measure import measureEllipse
@@ -43,6 +44,16 @@ def measurement_ellipse_map():
         index: {"a": radius, "e": ecc, "p": pa}
         for index, (radius, ecc, pa) in enumerate(
             zip(sma, eccentricity, position_angle)
+        )
+    }
+
+
+def _measurement_map_from_outer_profiles(eccentricity, position_angle):
+    radii = np.arange(4.0, 4.0 + len(eccentricity))
+    return {
+        index: {"a": radius, "e": ecc, "p": pa}
+        for index, (radius, ecc, pa) in enumerate(
+            zip(radii, eccentricity[::-1], position_angle[::-1])
         )
     }
 
@@ -104,17 +115,56 @@ def test_map_ellipses_image_requires_a_two_dimensional_image(shape):
 
 
 @pytest.mark.parametrize(
-    "density, match",
+    "density, options, match",
     [
-        (np.full((2, 2), np.nan), "at least one finite value"),
-        (np.ones((2, 2)), "minZ must be less than maxZ"),
+        (np.full((2, 2), np.nan), {}, "at least one finite value"),
+        (np.ones((2, 2)), {}, "minZ must be less than maxZ"),
+        (
+            np.arange(4.0).reshape(2, 2),
+            {"minZ": np.nan, "maxZ": 2.0},
+            "minZ and maxZ must be finite",
+        ),
+        (
+            np.arange(4.0).reshape(2, 2),
+            {"minZ": 0.0, "maxZ": np.inf},
+            "minZ and maxZ must be finite",
+        ),
     ],
 )
-def test_map_ellipses_rejects_images_without_a_contour_range(density, match):
+def test_map_ellipses_rejects_images_without_a_contour_range(
+    density, options, match
+):
     coordinates = np.indices(density.shape)
 
     with pytest.raises(ValueError, match=match):
-        map_ellipses(coordinates[0], coordinates[1], density)
+        map_ellipses(coordinates[0], coordinates[1], density, **options)
+
+
+def test_follow_contour_returns_empty_arrays_when_no_contour_exists(capsys):
+    x, y = np.indices((8, 8), dtype=float)
+
+    y_contour, x_contour = trace_module.follow_contour(
+        x, y, np.zeros((8, 8)), level=1.0, verbose=2
+    )
+
+    assert y_contour.size == x_contour.size == 0
+    assert "No contour found at 1.0" in capsys.readouterr().out
+
+
+def test_map_ellipses_skips_singular_contour_fits(monkeypatch, capsys):
+    x, y = np.indices((8, 8), dtype=float)
+    density = x + y
+
+    def fail_fit(*args):
+        raise np.linalg.LinAlgError("singular contour")
+
+    monkeypatch.setattr(trace_module, "make_ellipse_conic", fail_fit)
+    ellipses = trace_module.map_ellipses(
+        x, y, density, minZ=1.0, maxZ=10.0, numZ=3, verbose=2
+    )
+
+    assert ellipses == {}
+    assert "skipped level" in capsys.readouterr().out
 
 
 def test_measure_ellipse_selects_a_fitted_ellipse(ellipse_map):
@@ -171,6 +221,46 @@ def test_measure_ellipse_method_selects_expected_fit(
     measurement = measureEllipse(measurement_ellipse_map, method=method)
 
     assert measurement.bestellipse["a"] == pytest.approx(expected_radius)
+
+
+@pytest.mark.parametrize("ellipse_map", [{}, {0: {}}, {0: {}, 1: {}}])
+def test_measure_ellipse_rejects_too_few_fits(ellipse_map):
+    with pytest.raises(ValueError, match="at least three ellipses"):
+        measureEllipse(ellipse_map)
+
+
+def test_measure_ellipse_rejects_all_nan_ellipticity():
+    ellipse_map = {
+        index: {"a": float(10 - index), "e": np.nan, "p": 0.0}
+        for index in range(3)
+    }
+
+    with pytest.raises(ValueError, match="at least one finite ellipticity"):
+        measureEllipse(ellipse_map)
+
+
+def test_measure_ellipse_falls_back_when_ellipticity_never_drops(capsys):
+    eccentricity = np.array([0.05, 0.10, 0.25, 0.30, 0.28, 0.27, 0.26])
+    position_angle = np.deg2rad([0.0, 0.0, 0.0, 0.0, 5.0, 15.0, 20.0])
+    measurement = measureEllipse(
+        _measurement_map_from_outer_profiles(eccentricity, position_angle)
+    )
+
+    assert measurement.ellipdrop == pytest.approx(10.0)
+    assert measurement.ellipdroplimit == pytest.approx(9.0)
+    assert measurement.ellipchange == pytest.approx(4.0)
+    assert "Ellipticity change method failed." in capsys.readouterr().out
+
+
+def test_measure_ellipse_falls_back_when_position_angle_does_not_change(capsys):
+    eccentricity = np.array([0.05, 0.20, 0.55, 0.75, 0.65, 0.20, 0.30])
+    position_angle = np.zeros(7)
+    measurement = measureEllipse(
+        _measurement_map_from_outer_profiles(eccentricity, position_angle)
+    )
+
+    assert measurement.pachange == pytest.approx(4.0)
+    assert "PA change method failed." in capsys.readouterr().out
 
 
 def test_optimal_map_returns_the_best_fitted_ellipse(galaxy_image):

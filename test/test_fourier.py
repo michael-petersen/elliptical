@@ -130,6 +130,30 @@ def test_axisymmetric_disc_has_no_bar_length():
     assert np.isnan(flat_measurement.ohta_bar_length)
 
 
+def test_zero_intensity_contrast_division_is_suppressed():
+    with np.errstate(divide="raise", invalid="raise"):
+        fmap = map_fourier_image(np.zeros((64, 64)), numR=8, numPhi=30)
+
+    assert np.all(np.isnan(fmap["contrast"]))
+    assert np.all(fmap["Iib"] == 0.0)
+
+
+def test_measure_fourier_returns_nan_when_a2_profile_is_invalid():
+    fmap = {
+        "r": np.array([1.0, 2.0, 3.0]),
+        "contrast": np.array([1.0, 3.0, 1.0]),
+        "I": {2: np.ones(3)},
+        "A": {2: np.full(3, np.nan)},
+        "phase": {2: np.full(3, np.nan)},
+    }
+
+    measurement = measureFourier(fmap)
+
+    assert np.isnan(measurement.A2)
+    assert np.isnan(measurement.r_A2_max)
+    assert np.isnan(measurement.bar_pa)
+
+
 def test_measure_fourier_radial_bounds_and_diagnostics(capsys):
     x, y, log_density = _load_galaxy("galaxy2.dat")
     fmap = map_fourier(x, y, 10.0 ** log_density, numR=40, numPhi=120)
@@ -198,6 +222,8 @@ def test_map_fourier_image_matches_explicit_centered_coordinates():
         ({"max_m": 5, "numPhi": 10}, "numPhi must be at least"),
         ({"rmin": -0.1}, "rmin must be non-negative"),
         ({"rmin": np.nan}, "rmin and rmax must be finite"),
+        ({"rmax": np.nan}, "rmin and rmax must be finite"),
+        ({"inclination": np.nan}, "inclination must be finite"),
         ({"disc_pa": np.inf}, "disc_pa must be finite"),
     ],
 )
@@ -220,12 +246,32 @@ def test_map_fourier_rejects_radial_bins_with_too_few_azimuths():
         map_fourier(X, Y, np.ones((8, 8)), rmax=5.0, numR=40, numPhi=60)
 
 
+def test_map_fourier_rejects_non_two_dimensional_coordinates_or_image():
+    X, Y = np.indices((16, 16), dtype=float)
+
+    with pytest.raises(ValueError, match="must be 2D arrays"):
+        map_fourier(X.ravel(), Y.ravel(), np.ones((256,)))
+
+
 def test_measure_fourier_rejects_radial_bounds_without_valid_bins():
     _, _, log_density = _load_galaxy("galaxy2.dat")
     fmap = map_fourier_image(10.0 ** log_density, numR=32, numPhi=90)
 
     with pytest.raises(ValueError, match="no valid positive contrast values"):
         measureFourier(fmap, rmin=float(fmap["r"][-1] + 1.0))
+
+
+@pytest.mark.parametrize(
+    "fmap",
+    [
+        {"I": {2: np.ones(2)}},
+        {"contrast": np.ones(2)},
+        {"contrast": np.ones(2), "I": {}},
+    ],
+)
+def test_measure_fourier_requires_contrast_and_mode_two(fmap):
+    with pytest.raises(ValueError, match="must include contrast and modes up to m=6"):
+        measureFourier(fmap)
 
 
 @pytest.mark.parametrize("shape", [(8,), (1, 8), (8, 1)])
