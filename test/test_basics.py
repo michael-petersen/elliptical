@@ -263,6 +263,18 @@ def test_measure_ellipse_falls_back_when_position_angle_does_not_change(capsys):
     assert "PA change method failed." in capsys.readouterr().out
 
 
+def test_ellip_drop_below_handles_threshold_only_in_first_bin():
+    eccentricity = np.array([0.70, 0.20, 0.10, 0.15, 0.25, 0.30, 0.32])
+    position_angle = np.deg2rad([0.0, 15.0, 15.0, 15.0, 15.0, 15.0, 15.0])
+    measurement = measureEllipse(
+        _measurement_map_from_outer_profiles(eccentricity, position_angle)
+    )
+
+    assert measurement.ecc[0] >= 0.4
+    assert np.all(measurement.ecc[1:] < 0.4)
+    assert measurement.ellipdroplimit == pytest.approx(9.0)
+
+
 def test_optimal_map_returns_the_best_fitted_ellipse(galaxy_image):
     x, y, density = galaxy_image
     best = map_ellipses(

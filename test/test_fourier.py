@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from elliptical.fourier import (
+    _find_outer_crossing,
     guo_bar_length,
     map_fourier,
     map_fourier_image,
@@ -128,6 +129,35 @@ def test_axisymmetric_disc_has_no_bar_length():
     flat_measurement = measureFourier(flat_map)
     assert np.isnan(flat_measurement.bar_length)
     assert np.isnan(flat_measurement.ohta_bar_length)
+
+
+@pytest.mark.parametrize(
+    "r, values, peak_idx, threshold",
+    [
+        ([1.0, 2.0], [4.0, 2.0], 0, np.nan),
+        ([1.0, 2.0], [2.0, 1.0], 0, 2.0),
+        ([1.0, 2.0, 3.0], [1.0, 2.0, 3.0], 0, 0.5),
+    ],
+)
+def test_find_outer_crossing_returns_nan_for_unavailable_crossings(
+    r, values, peak_idx, threshold
+):
+    assert np.isnan(
+        _find_outer_crossing(
+            np.array(r), np.array(values), peak_idx, threshold
+        )
+    )
+
+
+def test_find_outer_crossing_interpolates_downward_crossing():
+    result = _find_outer_crossing(
+        np.array([1.0, 2.0, 3.0]),
+        np.array([4.0, 2.0, 1.0]),
+        peak_idx=0,
+        threshold=3.0,
+    )
+
+    assert result == pytest.approx(1.5)
 
 
 def test_zero_intensity_contrast_division_is_suppressed():
