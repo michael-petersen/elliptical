@@ -2,6 +2,9 @@
 elliptical
 ========
 
+.. image:: https://coveralls.io/repos/github/michael-petersen/elliptical/badge.svg?branch=main
+    :target: https://coveralls.io/github/michael-petersen/elliptical?branch=main
+
 ``elliptical`` maps isophotal ellipses on two-dimensional images and provides
 measurements used to estimate barred-galaxy properties.
 
