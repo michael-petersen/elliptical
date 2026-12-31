@@ -238,6 +238,40 @@ def test_ellipse_class_inside_mask_supports_rotated_superellipses():
     assert np.array_equal(mask, np.array([1.0, 0.0, 0.0, 1.0, 0.0]))
 
 
+def test_fixed_ellipse_returns_expected_radial_boundary():
+    theta = np.linspace(0.0, 2.0 * np.pi, 25)
+    a, b = 3.2, 1.4
+    expected = 1.0 / np.sqrt(
+        np.cos(theta) ** 2 / a**2 + np.sin(theta) ** 2 / b**2
+    )
+
+    radius = Ellipse.fixed_ellipse(theta, a, b)
+
+    assert radius.shape == theta.shape
+    assert np.allclose(radius, expected)
+    assert radius[0] == pytest.approx(a)
+    assert radius[6] == pytest.approx(b)
+
+
+@pytest.mark.parametrize("power", [2.0, 4.0])
+def test_free_ellipse_returns_expected_superellipse_boundary(power):
+    theta = np.linspace(0.0, 2.0 * np.pi, 25)
+    a, b = 3.2, 1.4
+    expected = (
+        (np.abs(np.cos(theta)) ** power / a**power)
+        + (np.abs(np.sin(theta)) ** power / b**power)
+    ) ** (-1.0 / power)
+
+    radius = Ellipse.free_ellipse(theta, a, b, power)
+
+    assert radius.shape == theta.shape
+    assert np.allclose(radius, expected)
+    assert radius[0] == pytest.approx(a)
+    assert radius[6] == pytest.approx(b)
+    if power == 2.0:
+        assert np.allclose(radius, Ellipse.fixed_ellipse(theta, a, b))
+
+
 def test_soellipse_inside_mask_uses_fitted_axes_and_center():
     a, b, phi = 3.0, 1.0, np.pi / 6.0
     xcentre, ycentre = 3.0, -2.0
@@ -262,6 +296,20 @@ def test_soellipse_inside_mask_uses_fitted_axes_and_center():
     assert np.array_equal(mask, np.array([1.0, 0.0, 0.0, 1.0, 1.0]))
     assert np.array_equal(x, original_x)
     assert np.array_equal(y, original_y)
+
+
+def test_soellipse_inside_mask_offsets_when_second_axis_is_longer():
+    # x^2 + y^2 / 4 = 1 has its major axis along y. The conic angle helper
+    # returns the x direction, so inside_ellipse must apply the pi/2 offset.
+    conic = np.array([1.0, 0.0, 0.25, 0.0, 0.0, -1.0])
+    axes = SOEllipse.ellipse_axis_length(conic)
+    x = np.array([0.0, 1.1, 0.0, 0.0])
+    y = np.array([0.0, 0.0, 2.1, 1.5])
+
+    assert axes[1] > axes[0]
+    mask = SOEllipse.inside_ellipse(conic, x, y)
+
+    assert np.array_equal(mask, np.array([1.0, 0.0, 0.0, 1.0]))
 
 
 def test_contour_helpers_recover_a_bundled_galaxy_isophote(galaxy_image):
@@ -341,6 +389,53 @@ def test_deprojected_axis_equations_match_quadratic_eigenvalues():
 
     assert formula_axes[0] == pytest.approx(result.sma)
     assert formula_axes[1] == pytest.approx(result.smb)
+
+
+@pytest.mark.parametrize(
+    "a, b, alpha, inclination, message",
+    [
+        (0.0, 1.0, 0.0, 0.0, "a and b must be finite and positive"),
+        (np.inf, 1.0, 0.0, 0.0, "a and b must be finite and positive"),
+        (1.0, 0.0, 0.0, 0.0, "a and b must be finite and positive"),
+        (1.0, 2.0, 0.0, 0.0, "a must be greater than or equal to b"),
+        (2.0, 1.0, np.nan, 0.0, "alpha must be finite"),
+        (2.0, 1.0, 0.0, np.inf, "i must be finite"),
+        (2.0, 1.0, 0.0, np.pi / 2.0, "i must be finite"),
+    ],
+)
+def test_deproject_rejects_invalid_parameters(a, b, alpha, inclination, message):
+    with pytest.raises(ValueError, match=message):
+        Deproject(a, b, alpha, inclination)
+
+
+def test_deproject_rejects_non_positive_quadratic_form(monkeypatch):
+    monkeypatch.setattr(Deproject, "_Aprime", lambda self: -1.0)
+    monkeypatch.setattr(Deproject, "_Bprime", lambda self: 0.0)
+    monkeypatch.setattr(Deproject, "_Cprime", lambda self: 1.0)
+
+    with pytest.raises(ValueError, match="deprojected ellipse must have positive axes"):
+        Deproject(2.0, 1.0, 0.0, 0.0)
+
+
+def test_deproject_simple_axis_equations_match_full_equations():
+    result = Deproject(4.0, 2.0, np.deg2rad(25.0), np.deg2rad(35.0))
+    A, B, C = result._Aprime(), result._Bprime(), result._Cprime()
+
+    assert Deproject._s1_simple(A, B, C) == pytest.approx(
+        Deproject._s1(A, B, C)
+    )
+    assert Deproject._s2_simple(A, B, C) == pytest.approx(
+        Deproject._s2(A, B, C)
+    )
+
+
+def test_deproject_center_terms_are_zero():
+    result = Deproject(4.0, 2.0, np.deg2rad(25.0), np.deg2rad(35.0))
+
+    assert result._D() == 0.0
+    assert result._F() == 0.0
+    assert result._Dprime() == 0.0
+    assert result._Fprime() == 0.0
 
 
 def test_deproject_coordinate_rotation_round_trips():

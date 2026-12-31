@@ -135,9 +135,7 @@ class Ellipse():
 
 
         '''
-        xcomp = (( abs(np.cos(th))**2.0) / a**2.0 )
-        ycomp = (( abs(np.sin(th))**2.0) / b**2.0 )
-        gell =  ( (xcomp + ycomp) )**(-1./2.0)
+        gell =  Ellipse.free_ellipse(th,a,b,2.0)
         return gell
 
 
